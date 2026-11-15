@@ -59,13 +59,14 @@ import m56 from "./migration/20261029073502_session_time_busy.js"
 import m57 from "./migration/20261029165540_schedule_checks.js"
 import m58 from "./migration/20261030054400_job.js"
 import m59 from "./migration/20261110091838_local-identity.js"
-import m60 from "./migration/20261116043204_automation.js"
-import m61 from "./migration/20261116181958_automation_event_position.js"
-import m62 from "./migration/20261116213417_automation_active_index.js"
-import m63 from "./migration/20261119211416_machine.js"
-import m64 from "./migration/20261120004954_machine-key.js"
-import m65 from "./migration/20261123115523_space.js"
-import m66 from "./migration/20261130201611_blob_catalog.js"
+import m60 from "./migration/20261115172608_session-created-by.js"
+import m61 from "./migration/20261116043204_automation.js"
+import m62 from "./migration/20261116181958_automation_event_position.js"
+import m63 from "./migration/20261116213417_automation_active_index.js"
+import m64 from "./migration/20261119211416_machine.js"
+import m65 from "./migration/20261120004954_machine-key.js"
+import m66 from "./migration/20261123115523_space.js"
+import m67 from "./migration/20261130201611_blob_catalog.js"
 
 export const migrations = [
   m00,
@@ -135,4 +136,5 @@ export const migrations = [
   m64,
   m65,
   m66,
+  m67,
 ] satisfies DatabaseMigration.Migration[]

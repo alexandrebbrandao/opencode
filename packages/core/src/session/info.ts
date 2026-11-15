@@ -47,6 +47,7 @@ export function fromRow(row: typeof SessionTable.$inferSelect): SessionSchema.In
     },
     subpath: row.path ? RelativePath.make(row.path) : undefined,
     metadata: SessionCwdStore.readStored(row.metadata).metadata,
+    createdBy: row.created_by ?? undefined,
     permissions: row.permission ?? undefined,
     revert: row.revert ? decodeRevert(row.revert) : undefined,
     outcome: row.idle_outcome ?? undefined,
