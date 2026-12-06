@@ -5,11 +5,13 @@ import { ascending } from "./identifier.js"
 import { statics } from "./schema.js"
 
 /** Authentication methods that create a server identity. */
-export const Method = Schema.Literals(["password", "ldap"]).annotate({ identifier: "ServerIdentity.Method" })
+export const Method = Schema.Literals(["password", "ldap", "oidc"]).annotate({
+  identifier: "ServerIdentity.Method",
+})
 export type Method = typeof Method.Type
 
 /** Ways a server session was issued. */
-export const SessionMethod = Schema.Literals(["password", "ldap", "pairing"]).annotate({
+export const SessionMethod = Schema.Literals(["password", "ldap", "oidc", "pairing"]).annotate({
   identifier: "ServerIdentity.SessionMethod",
 })
 export type SessionMethod = typeof SessionMethod.Type

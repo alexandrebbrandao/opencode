@@ -164,4 +164,78 @@ describe("ServerIdentity", () => {
       expect(yield* identity.verify(issued.token)).toBeDefined()
     }),
   )
+
+  it.effect("provisions a directory identity once and refreshes its profile", () =>
+    Effect.gen(function* () {
+      const identity = yield* ServerIdentity.Service
+      const profile = {
+        method: "ldap" as const,
+        externalID: "uid=ada,ou=people,dc=example,dc=com",
+        username: "ada",
+        displayName: "Ada Lovelace",
+        email: "ada@example.com",
+      }
+      const first = yield* identity.provision(profile)
+      expect(first.method).toBe("ldap")
+      expect(first.displayName).toBe("Ada Lovelace")
+
+      // The same directory key maps back to the same account even when the claims change.
+      const again = yield* identity.provision({ ...profile, displayName: "Ada L.", username: "ada.l" })
+      expect(again.id).toBe(first.id)
+      expect(again.username).toBe("ada")
+      expect(again.displayName).toBe("Ada L.")
+      expect(again.email).toBe("ada@example.com")
+    }),
+  )
+
+  it.effect("authenticates an external identity and locks that directory username", () =>
+    Effect.gen(function* () {
+      const identity = yield* ServerIdentity.Service
+      const profile = {
+        method: "ldap" as const,
+        externalID: "cn=grace,ou=people,dc=example,dc=com",
+        username: "grace",
+      }
+      const signIn = (valid: boolean) =>
+        identity.authenticateExternal({
+          method: "ldap",
+          username: "grace",
+          verify: Effect.succeed(valid ? profile : undefined),
+        })
+      expect((yield* signIn(true)).username).toBe("grace")
+      for (let index = 0; index < 5; index++) {
+        yield* signIn(false).pipe(Effect.flip, Effect.asVoid)
+      }
+      const locked = yield* signIn(true).pipe(Effect.flip)
+      expect(locked._tag).toBe("ServerIdentity.AttemptLockedError")
+      yield* TestClock.adjust("2 minutes")
+      expect((yield* signIn(true)).username).toBe("grace")
+    }),
+  )
+
+  it.effect("reports a directory outage without locking the account", () =>
+    Effect.gen(function* () {
+      const identity = yield* ServerIdentity.Service
+      const unavailable = new ServerIdentity.ProviderUnavailableError({ provider: "ldap" })
+      const failure = yield* identity
+        .authenticateExternal({
+          method: "ldap",
+          username: "ada",
+          verify: Effect.fail(unavailable),
+        })
+        .pipe(Effect.flip)
+      expect(failure._tag).toBe("ServerIdentity.ProviderUnavailableError")
+      // The outage did not count as a failed password, so the next directory answer is accepted.
+      const user = yield* identity.authenticateExternal({
+        method: "ldap",
+        username: "ada",
+        verify: Effect.succeed({
+          method: "ldap",
+          externalID: "uid=ada,ou=people,dc=example,dc=com",
+          username: "ada",
+        }),
+      })
+      expect(user.username).toBe("ada")
+    }),
+  )
 })

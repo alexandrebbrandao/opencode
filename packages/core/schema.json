@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "ff08c0d9-26ba-4264-8e31-65367131baf8",
+  "id": "930f0095-75c7-4a25-bd84-c2dc7f8ddb71",
   "prevIds": ["cc0b5e68-bdea-4700-a3b3-449059ea4ed0"],
   "ddl": [
     {
@@ -1343,6 +1343,16 @@
       "default": null,
       "generated": null,
       "name": "method",
+      "entityType": "columns",
+      "table": "server_user"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "external_id",
       "entityType": "columns",
       "table": "server_user"
     },
@@ -2968,6 +2978,24 @@
       "where": null,
       "origin": "manual",
       "name": "server_user_method_username_idx",
+      "entityType": "indexes",
+      "table": "server_user"
+    },
+    {
+      "columns": [
+        {
+          "value": "method",
+          "isExpression": false
+        },
+        {
+          "value": "external_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "name": "server_user_method_external_id_idx",
       "entityType": "indexes",
       "table": "server_user"
     },
