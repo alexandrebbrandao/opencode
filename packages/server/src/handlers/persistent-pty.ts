@@ -58,6 +58,8 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
       .handle("job.list", (ctx) => job.list(ctx.query))
       .handle("auth.register", (ctx) => auth.register(ctx.payload))
       .handle("auth.login", (ctx) => auth.login(ctx.payload))
+      .handle("auth.oidc.start", () => auth.oidcStart())
+      .handle("auth.oidc.callback", (ctx) => auth.oidcCallback(ctx.query))
       .handle("job.cancel", (ctx) => job.cancel(ctx.params.id))
       .handleRaw("machine.link", (ctx) => machineLink(ctx.request))
       .handle("machine.list", () => machine.list())
@@ -67,7 +69,9 @@ export const PersistentPtyHandler = HttpApiBuilder.group(Api, "server.experiment
       .handle("push.device.register", (ctx) => push.register(ctx.params.deviceID, ctx.payload))
       .handle("push.device.remove", (ctx) => push.remove(ctx.params.deviceID))
       .handle("push.device.update", (ctx) => push.update(ctx.params.deviceID, ctx.payload))
-      .handle("push.device.session.set", (ctx) => push.setDeviceBell(ctx.params.deviceID, ctx.params.sessionID, ctx.payload))
+      .handle("push.device.session.set", (ctx) =>
+        push.setDeviceBell(ctx.params.deviceID, ctx.params.sessionID, ctx.payload),
+      )
       .handle("push.device.session.remove", (ctx) => push.removeDeviceBell(ctx.params.deviceID, ctx.params.sessionID))
       .handle("push.session.set", (ctx) => push.setSessionBell(ctx.params.sessionID, ctx.payload))
       .handle("push.session.remove", (ctx) => push.removeSessionBell(ctx.params.sessionID))

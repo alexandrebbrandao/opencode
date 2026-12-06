@@ -42,9 +42,8 @@ export class UnauthorizedError extends Schema.TaggedError<UnauthorizedError>()(
   "UnauthorizedError",
   {
     message: Schema.String,
-    // How the server accepts sign-ins, so a client that only got a 401 knows whether to offer the shared
-    // password or the server's local username and password accounts.
-    methods: Schema.optional(Schema.Array(Schema.Literals(["password", "local"]))),
+    // How the server accepts sign-ins, so a client that only got a 401 knows which form to offer.
+    methods: Schema.optional(Schema.Array(Schema.Literals(["password", "local", "ldap", "oidc"]))),
   },
   { httpApiStatus: 401 },
 ) {}

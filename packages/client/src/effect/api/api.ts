@@ -59,7 +59,9 @@ export type ServerInfoOutput = {
   readonly capabilities?:
     | {
         readonly persistentPty?: boolean | undefined
-        readonly auth?: { readonly methods?: ReadonlyArray<"password" | "local"> | undefined } | undefined
+        readonly auth?:
+          | { readonly methods?: ReadonlyArray<"password" | "local" | "ldap" | "oidc"> | undefined }
+          | undefined
       }
     | undefined
 }
@@ -2807,17 +2809,38 @@ export type ExperimentalSpaceUnsubscribeOperation<E = never> = (
 export type ExperimentalSpaceResetOutput = void
 export type ExperimentalSpaceResetOperation<E = never> = () => Effect.Effect<ExperimentalSpaceResetOutput, E>
 
-export type ExperimentalAuthRegisterInput = { readonly username: string; readonly password: string }
+export type ExperimentalAuthRegisterInput = {
+  readonly username: string
+  readonly password: string
+  readonly method?: "local" | "ldap" | undefined
+}
 export type ExperimentalAuthRegisterOutput = { readonly token: string }
 export type ExperimentalAuthRegisterOperation<E = never> = (
   input: ExperimentalAuthRegisterInput,
 ) => Effect.Effect<ExperimentalAuthRegisterOutput, E>
 
-export type ExperimentalAuthLoginInput = { readonly username: string; readonly password: string }
+export type ExperimentalAuthLoginInput = {
+  readonly username: string
+  readonly password: string
+  readonly method?: "local" | "ldap" | undefined
+}
 export type ExperimentalAuthLoginOutput = { readonly token: string }
 export type ExperimentalAuthLoginOperation<E = never> = (
   input: ExperimentalAuthLoginInput,
 ) => Effect.Effect<ExperimentalAuthLoginOutput, E>
+
+export type ExperimentalAuthOidcStartOutput = { readonly token: string }
+export type ExperimentalAuthOidcStartOperation<E = never> = () => Effect.Effect<ExperimentalAuthOidcStartOutput, E>
+
+export type ExperimentalAuthOidcCallbackInput = {
+  readonly code?: string | undefined
+  readonly state?: string | undefined
+  readonly error?: string | undefined
+}
+export type ExperimentalAuthOidcCallbackOutput = { readonly token: string }
+export type ExperimentalAuthOidcCallbackOperation<E = never> = (
+  input?: ExperimentalAuthOidcCallbackInput,
+) => Effect.Effect<ExperimentalAuthOidcCallbackOutput, E>
 
 export interface ExperimentalApi<E = never> {
   readonly persistentPty: {
@@ -2890,6 +2913,10 @@ export interface ExperimentalApi<E = never> {
   readonly auth: {
     readonly register: ExperimentalAuthRegisterOperation<E>
     readonly login: ExperimentalAuthLoginOperation<E>
+    readonly oidc: {
+      readonly start: ExperimentalAuthOidcStartOperation<E>
+      readonly callback: ExperimentalAuthOidcCallbackOperation<E>
+    }
   }
 }
 

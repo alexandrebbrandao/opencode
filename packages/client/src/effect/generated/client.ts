@@ -323,6 +323,9 @@ import type {
   ExperimentalAuthRegisterOutput,
   ExperimentalAuthLoginInput,
   ExperimentalAuthLoginOutput,
+  ExperimentalAuthOidcStartOutput,
+  ExperimentalAuthOidcCallbackInput,
+  ExperimentalAuthOidcCallbackOutput,
   ShellListInput,
   ShellListOutput,
   ShellCreateInput,
@@ -2013,17 +2016,28 @@ const EndpointExperimentalSpaceReset = (raw: RawClient["server.experimental"]) =
 const EndpointExperimentalAuthRegister =
   (raw: RawClient["server.experimental"]) => (input: ExperimentalAuthRegisterInput) =>
     preserveEffect<ExperimentalAuthRegisterOutput>()(
-      raw["auth.register"]({ payload: { username: input["username"], password: input["password"] } }).pipe(
-        Effect.mapError(mapClientError),
-      ),
+      raw["auth.register"]({
+        payload: { username: input["username"], password: input["password"], method: input["method"] },
+      }).pipe(Effect.mapError(mapClientError)),
     )
 
 const EndpointExperimentalAuthLogin = (raw: RawClient["server.experimental"]) => (input: ExperimentalAuthLoginInput) =>
   preserveEffect<ExperimentalAuthLoginOutput>()(
-    raw["auth.login"]({ payload: { username: input["username"], password: input["password"] } }).pipe(
-      Effect.mapError(mapClientError),
-    ),
+    raw["auth.login"]({
+      payload: { username: input["username"], password: input["password"], method: input["method"] },
+    }).pipe(Effect.mapError(mapClientError)),
   )
+
+const EndpointExperimentalAuthOidcStart = (raw: RawClient["server.experimental"]) => () =>
+  preserveEffect<ExperimentalAuthOidcStartOutput>()(raw["auth.oidc.start"]({}).pipe(Effect.mapError(mapClientError)))
+
+const EndpointExperimentalAuthOidcCallback =
+  (raw: RawClient["server.experimental"]) => (input?: ExperimentalAuthOidcCallbackInput) =>
+    preserveEffect<ExperimentalAuthOidcCallbackOutput>()(
+      raw["auth.oidc.callback"]({
+        query: { code: input?.["code"], state: input?.["state"], error: input?.["error"] },
+      }).pipe(Effect.mapError(mapClientError)),
+    )
 
 const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
   persistentPty: {
@@ -2090,7 +2104,11 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
     unsubscribe: EndpointExperimentalSpaceUnsubscribe(raw),
     reset: EndpointExperimentalSpaceReset(raw),
   },
-  auth: { register: EndpointExperimentalAuthRegister(raw), login: EndpointExperimentalAuthLogin(raw) },
+  auth: {
+    register: EndpointExperimentalAuthRegister(raw),
+    login: EndpointExperimentalAuthLogin(raw),
+    oidc: { start: EndpointExperimentalAuthOidcStart(raw), callback: EndpointExperimentalAuthOidcCallback(raw) },
+  },
 })
 
 const EndpointShellList = (raw: RawClient["server.shell"]) => (input?: ShellListInput) =>

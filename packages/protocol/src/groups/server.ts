@@ -17,10 +17,10 @@ export const ServerInfo = Schema.Struct({
     Schema.Struct({
       persistentPty: Schema.optional(Schema.Boolean),
       // How clients may sign in: "password" is the shared server password, "local" the server's own
-      // username and password accounts. Empty when the server accepts requests without credentials.
+      // accounts, and "ldap"/"oidc" directories. Empty when the server accepts requests without credentials.
       auth: Schema.optional(
         Schema.Struct({
-          methods: Schema.optional(Schema.Array(Schema.Literals(["password", "local"]))),
+          methods: Schema.optional(Schema.Array(Schema.Literals(["password", "local", "ldap", "oidc"]))),
         }),
       ),
     }),

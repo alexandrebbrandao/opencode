@@ -327,6 +327,9 @@ import type {
   ExperimentalAuthRegisterOutput,
   ExperimentalAuthLoginInput,
   ExperimentalAuthLoginOutput,
+  ExperimentalAuthOidcStartOutput,
+  ExperimentalAuthOidcCallbackInput,
+  ExperimentalAuthOidcCallbackOutput,
   ShellListInput,
   ShellListOutput,
   ShellCreateInput,
@@ -2131,7 +2134,7 @@ export function make(options: ClientOptions) {
             {
               method: "POST",
               path: `/api/experimental/auth/register`,
-              body: { username: input["username"], password: input["password"] },
+              body: { username: input["username"], password: input["password"], method: input["method"] },
               successStatus: 200,
               declaredStatuses: [400, 401, 409, 503],
               empty: false,
@@ -2143,13 +2146,38 @@ export function make(options: ClientOptions) {
             {
               method: "POST",
               path: `/api/experimental/auth/login`,
-              body: { username: input["username"], password: input["password"] },
+              body: { username: input["username"], password: input["password"], method: input["method"] },
               successStatus: 200,
               declaredStatuses: [400, 401, 503],
               empty: false,
             },
             requestOptions,
           ),
+        oidc: {
+          start: (requestOptions?: RequestOptions) =>
+            request<ExperimentalAuthOidcStartOutput>(
+              {
+                method: "GET",
+                path: `/api/experimental/auth/oidc/start`,
+                successStatus: 200,
+                declaredStatuses: [400, 401, 503],
+                empty: false,
+              },
+              requestOptions,
+            ),
+          callback: (input?: ExperimentalAuthOidcCallbackInput, requestOptions?: RequestOptions) =>
+            request<ExperimentalAuthOidcCallbackOutput>(
+              {
+                method: "GET",
+                path: `/api/experimental/auth/oidc/callback`,
+                query: { code: input?.["code"], state: input?.["state"], error: input?.["error"] },
+                successStatus: 200,
+                declaredStatuses: [400, 401, 503],
+                empty: false,
+              },
+              requestOptions,
+            ),
+        },
       },
       migration: {
         v1: {

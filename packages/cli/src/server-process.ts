@@ -83,6 +83,23 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
         yield* RetainedImage.retain(global.cache, "service")
       const { start } = yield* Effect.promise(() => import("@opencode/server/process"))
       const environmentPassword = yield* Env.password
+      // The JSON may carry directory bind passwords and OIDC client secrets, so read it once and take it out of
+      // the environment that tools and child processes inherit.
+      const environmentAuth = process.env.OPENCODE_AUTH
+      delete process.env.OPENCODE_AUTH
+      const auth =
+        environmentAuth === undefined
+          ? undefined
+          : yield* Effect.gen(function* () {
+              const { ServerIdentity } = yield* Effect.promise(() => import("@opencode/schema/server-identity"))
+              return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ServerIdentity.Options))(
+                environmentAuth,
+              ).pipe(
+                Effect.mapError(
+                  (cause) => new Error("OPENCODE_AUTH is not valid server auth configuration JSON", { cause }),
+                ),
+              )
+            })
       // Keep the lease credential out of the environment inherited by tools.
       if (options.mode === "stdio") {
         delete process.env.OPENCODE_PASSWORD
@@ -109,6 +126,7 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
           port,
           cors: options.cors ?? config.cors,
           password,
+          auth,
           pty: { handoff },
           simulation: truthy(process.env.OPENCODE_SIMULATE),
           database: {

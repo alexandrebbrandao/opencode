@@ -7,7 +7,10 @@ export type ServerInfo = {
   urls: Array<string>
   paths: { tmp: string }
   capabilities?:
-    | { persistentPty?: boolean | undefined; auth?: { methods?: Array<"password" | "local"> | undefined } | undefined }
+    | {
+        persistentPty?: boolean | undefined
+        auth?: { methods?: Array<"password" | "local" | "ldap" | "oidc"> | undefined } | undefined
+      }
     | undefined
 }
 
@@ -3293,7 +3296,7 @@ export const isInvalidRequestError = (value: unknown): value is InvalidRequestEr
 export type UnauthorizedError = {
   readonly _tag: "UnauthorizedError"
   readonly message: string
-  readonly methods?: ReadonlyArray<"password" | "local"> | undefined
+  readonly methods?: ReadonlyArray<"password" | "local" | "ldap" | "oidc"> | undefined
 }
 export const isUnauthorizedError = (value: unknown): value is UnauthorizedError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "UnauthorizedError"
@@ -5216,13 +5219,31 @@ export type ExperimentalSpaceUnsubscribeOutput = void
 
 export type ExperimentalSpaceResetOutput = void
 
-export type ExperimentalAuthRegisterInput = { readonly username: string; readonly password: string }
+export type ExperimentalAuthRegisterInput = {
+  readonly username: string
+  readonly password: string
+  readonly method?: "local" | "ldap" | undefined
+}
 
 export type ExperimentalAuthRegisterOutput = AuthSession
 
-export type ExperimentalAuthLoginInput = { readonly username: string; readonly password: string }
+export type ExperimentalAuthLoginInput = {
+  readonly username: string
+  readonly password: string
+  readonly method?: "local" | "ldap" | undefined
+}
 
 export type ExperimentalAuthLoginOutput = AuthSession
+
+export type ExperimentalAuthOidcStartOutput = AuthSession
+
+export type ExperimentalAuthOidcCallbackInput = {
+  readonly code?: string | undefined
+  readonly state?: string | undefined
+  readonly error?: string | undefined
+}
+
+export type ExperimentalAuthOidcCallbackOutput = AuthSession
 
 export type ShellListInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
 

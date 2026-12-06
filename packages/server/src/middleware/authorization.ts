@@ -10,7 +10,12 @@ import { MCP_CLIENT_PATH } from "@opencode/protocol/groups/mcp"
 import { BROWSER_TUNNEL_PATH, hasBrowserTunnelUpgrade } from "@opencode/protocol/groups/experimental/browser-tunnel"
 import { isWebSocketUpgrade, MACHINE_LINK_PATH } from "@opencode/protocol/groups/machine"
 import { PAIRING_CONNECT_PATH } from "@opencode/protocol/groups/server"
-import { AUTH_LOGIN_PATH, AUTH_REGISTER_PATH } from "@opencode/protocol/groups/auth"
+import {
+  AUTH_LOGIN_PATH,
+  AUTH_OIDC_CALLBACK_PATH,
+  AUTH_OIDC_START_PATH,
+  AUTH_REGISTER_PATH,
+} from "@opencode/protocol/groups/auth"
 import { Effect, Layer, Option, Redacted } from "effect"
 import { Base64 } from "effect/encoding"
 import { HttpEffect, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
@@ -56,7 +61,7 @@ function challengeRequest(request: HttpServerRequest.HttpServerRequest) {
 // Matches what the Authorization middleware encodes, for requests rejected before the HttpApi runs.
 export function unauthorizedResponse(
   request: HttpServerRequest.HttpServerRequest,
-  methods: ReadonlyArray<"password" | "local"> = [],
+  methods: ReadonlyArray<ServerAuth.Method> = [],
 ) {
   return HttpServerResponse.jsonUnsafe(
     { _tag: "UnauthorizedError", message: UNAUTHORIZED_MESSAGE, methods: [...methods] },
@@ -73,7 +78,7 @@ function sessionCookieToken(request: HttpServerRequest.HttpServerRequest) {
   return token
 }
 
-const denied = (request: HttpServerRequest.HttpServerRequest, methods: ReadonlyArray<"password" | "local">) =>
+const denied = (request: HttpServerRequest.HttpServerRequest, methods: ReadonlyArray<ServerAuth.Method>) =>
   Effect.gen(function* () {
     if (challengeRequest(request))
       yield* HttpEffect.appendPreResponseHandler((_request, response) =>
@@ -123,14 +128,14 @@ export const authorizationLayer = Layer.effect(
   Effect.gen(function* () {
     const config = yield* ServerAuth.Config
     if (!ServerAuth.required(config)) return Authorization.of((effect) => effect)
-    const methods = config.local ? (["local"] as const) : (["password"] as const)
+    const methods = config.methods
     return Authorization.of((effect) =>
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
         const route = yield* HttpRouter.RouteContext
-        // Local accounts verify tokens against the database, so the identity service is only there in
-        // local mode; serviceOption keeps the check buildable without it.
-        const identity = config.local
+        // Identities verify tokens against the database, so the service is only there when one is enabled;
+        // serviceOption keeps the check buildable without it.
+        const identity = ServerAuth.identityEnabled(config)
           ? Option.getOrUndefined(yield* Effect.serviceOption(ServerIdentity.Service))
           : undefined
         // Ticketed PTY and client MCP connects (browsers cannot set headers on WebSocket upgrades), pairing
@@ -145,7 +150,9 @@ export const authorizationLayer = Layer.effect(
             !!url.searchParams.get(PTY_CONNECT_TICKET_QUERY)) ||
           route.route.path === PAIRING_CONNECT_PATH ||
           route.route.path === AUTH_REGISTER_PATH ||
-          route.route.path === AUTH_LOGIN_PATH
+          route.route.path === AUTH_LOGIN_PATH ||
+          route.route.path === AUTH_OIDC_START_PATH ||
+          route.route.path === AUTH_OIDC_CALLBACK_PATH
         )
           return yield* effect
         // A machine's link takes no server password: a worker holding it could call the whole API. Only a WebSocket

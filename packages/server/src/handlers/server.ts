@@ -29,8 +29,8 @@ export const ServerHandler = HttpApiBuilder.group(Api, "server.server", (handler
             capabilities: {
               persistentPty: PersistentPty.available,
               auth: {
-                // What the sign-in screen may offer: local accounts, the shared password, or nothing.
-                methods: auth.local ? ["local"] : ServerAuth.required(auth) ? ["password"] : [],
+                // What the sign-in screen may offer: the enabled identities, the shared password, or nothing.
+                methods: [...auth.methods],
               },
             },
           }
@@ -46,14 +46,12 @@ export const ServerHandler = HttpApiBuilder.group(Api, "server.server", (handler
           const token =
             (yield* pairing.consume(ctx.params.code)) === false
               ? undefined
-              : auth.local
+              : ServerAuth.identityEnabled(auth)
                 ? // Pairing proves access to the machine, not who is behind it: no user binds to the session.
-                  (
-                    yield* identity.issue({
-                      method: "pairing",
-                      expiresAt: new Date(Date.now() + ServerAuth.SESSION_TTL_SECONDS * 1000),
-                    })
-                  ).token
+                  (yield* identity.issue({
+                    method: "pairing",
+                    expiresAt: new Date(Date.now() + ServerAuth.SESSION_TTL_SECONDS * 1000),
+                  })).token
                 : ServerAuth.issueSession(auth)
           if (token === undefined) {
             if (!browser) return yield* new UnauthorizedError({ message: "Pairing link expired or already used" })

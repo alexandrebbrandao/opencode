@@ -15,6 +15,8 @@ const annotations = (identifier: string, summary: string, description: string) =
 export const Credentials = Schema.Struct({
   username: Schema.String,
   password: Schema.String,
+  // Which identity checks the password. Omitted, the server picks the only enabled password method, or local.
+  method: Schema.optional(Schema.Literals(["local", "ldap"])),
 }).annotate({ identifier: "AuthCredentials" })
 export type Credentials = typeof Credentials.Type
 
@@ -25,9 +27,11 @@ export type Session = typeof Session.Type
 
 export const AUTH_REGISTER_PATH = "/api/experimental/auth/register"
 export const AUTH_LOGIN_PATH = "/api/experimental/auth/login"
+export const AUTH_OIDC_START_PATH = "/api/experimental/auth/oidc/start"
+export const AUTH_OIDC_CALLBACK_PATH = "/api/experimental/auth/oidc/callback"
 
 // Sign-in routes must stay reachable without credentials, wherever the request is gated before dispatch.
-const SIGN_IN_PATHS = new Set([AUTH_REGISTER_PATH, AUTH_LOGIN_PATH])
+const SIGN_IN_PATHS = new Set([AUTH_REGISTER_PATH, AUTH_LOGIN_PATH, AUTH_OIDC_START_PATH, AUTH_OIDC_CALLBACK_PATH])
 
 export function isSignInURL(url: URL) {
   return SIGN_IN_PATHS.has(url.pathname)
@@ -53,8 +57,33 @@ export const AuthEndpoints = [
   }).annotateMerge(
     annotations(
       "login",
-      "Sign in to a local account",
-      "Verify a username and password against local accounts and return a session token.",
+      "Sign in to a server account",
+      "Verify a username and password against the enabled identity and return a session token.",
+    ),
+  ),
+  HttpApiEndpoint.get("auth.oidc.start", AUTH_OIDC_START_PATH, {
+    success: Session,
+    error: [ServiceUnavailableError],
+  }).annotateMerge(
+    annotations(
+      "oidc.start",
+      "Start OpenID Connect sign-in",
+      "Redirect the browser to the configured OpenID Connect provider to begin sign-in.",
+    ),
+  ),
+  HttpApiEndpoint.get("auth.oidc.callback", AUTH_OIDC_CALLBACK_PATH, {
+    query: {
+      code: Schema.optional(Schema.String),
+      state: Schema.optional(Schema.String),
+      error: Schema.optional(Schema.String),
+    },
+    success: Session,
+    error: [UnauthorizedError, ServiceUnavailableError],
+  }).annotateMerge(
+    annotations(
+      "oidc.callback",
+      "Finish OpenID Connect sign-in",
+      "Finish sign-in at the configured provider, set a session cookie, and redirect the browser to the app.",
     ),
   ),
 ]
