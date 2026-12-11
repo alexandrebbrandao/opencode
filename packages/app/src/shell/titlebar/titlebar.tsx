@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, Match, on, onCleanup, Show, Switch, untrack } from "solid-js"
 import { Portal } from "solid-js/web"
-import { useLocation } from "@solidjs/router"
+import { useLocation, useNavigate } from "@solidjs/router"
 import { uuid } from "@opencode/util/uuid"
 import { useDialog } from "@opencode/ui/context/dialog"
 import { IconButton } from "@opencode/ui/icon-button"
@@ -123,6 +123,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
   const openSettings = useSettingsDialog()
   const dialog = useDialog()
   const location = useLocation()
+  const navigate = useNavigate()
   const mobile = createMediaQuery("(max-width: 767px)")
   const bottom = createMemo(() => mobile() && settings.general.mobileTitlebarPosition() === "bottom")
   const mobileTop = createMemo(() => platform.platform === "web" && mobile() && !bottom())
@@ -257,6 +258,8 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
           {(_) => {
             const layout = useLayout()
             const global = useGlobal()
+            const webServerEnabled = () =>
+              global.servers.list().some((conn) => global.serverCtx(ServerConnection.key(conn))?.data.flag("web_server"))
 
             const projectNavigation = useProjectNavigation()
 
@@ -490,6 +493,19 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
               <RecentlyClosedTabsMenu vertical onNewTab={openNewTab} keybind={command.keybindParts("tab.new")} />
             )
 
+            const webServerButton = () => (
+              <Show when={webServerEnabled()}>
+                <SidebarAction
+                  action="vertical-tabs-web-server"
+                  icon="globe"
+                  label={language.t("webServer.title")}
+                  keybind={command.keybindParts("webServer.open")}
+                  current={layout.route().type === "web-server"}
+                  onClick={() => navigate("/web-server")}
+                />
+              </Show>
+            )
+
             const settingsButton = () => {
               const show = useSettingsCommand()
 
@@ -578,7 +594,14 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                   void dialog.show(() => <DialogSessionSearch />)
                 },
               },
-            ])
+              webServerEnabled() && {
+                id: "webServer.open",
+                title: language.t("webServer.title"),
+                category: language.t("command.category.view"),
+                keybind: "mod+shift+s",
+                onSelect: () => navigate("/web-server"),
+              },
+            ].filter((item) => !!item))
 
             command.register("tabs", () => {
               // The Inbox lists sessions in place of tabs, so the shortcuts that close or reopen tabs do nothing there.
@@ -1045,6 +1068,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                                     </Show>
                                     <div class="flex w-full shrink-0 flex-col gap-[3px]">
                                       <Show when={!actionInSidebarHeader()}>{firstSidebarAction()}</Show>
+                                      {webServerButton()}
                                       <Show
                                         when={settings.appearance.navigationPrototype()}
                                         fallback={

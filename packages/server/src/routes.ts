@@ -20,6 +20,8 @@ import { BlobStore } from "@opencode/core/blob-store"
 import { VideoGeneration } from "@opencode/core/video-generation"
 import { ServerIdentity } from "@opencode/core/server-identity"
 import { Worktree } from "@opencode/core/worktree"
+import { WebServer } from "@opencode/core/web-server"
+import { ProjectImport } from "@opencode/core/project-import"
 import { Session } from "@opencode/core/session"
 import { Instance } from "@opencode/core/instance/service"
 import { SessionTransfer } from "@opencode/core/session/transfer"
@@ -89,6 +91,8 @@ const applicationServiceNodes = [
   Project.node,
   Project.sweepNode,
   Worktree.node,
+  WebServer.node,
+  ProjectImport.node,
   Session.node,
   Instance.node,
   SessionTransfer.node,

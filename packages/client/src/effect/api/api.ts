@@ -2920,6 +2920,93 @@ export interface ExperimentalApi<E = never> {
   }
 }
 
+export type ExperimentalServerExperimentalWebServerDetectInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+export type ExperimentalServerExperimentalWebServerDetectOutput = {
+  readonly location: Location.PublicRef
+  readonly data: { readonly directory: string; readonly script: string; readonly command: string }
+}
+export type ExperimentalServerExperimentalWebServerDetectOperation<E = never> = (
+  input?: ExperimentalServerExperimentalWebServerDetectInput,
+) => Effect.Effect<ExperimentalServerExperimentalWebServerDetectOutput, E>
+
+export type ExperimentalServerExperimentalWebServerListInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+export type ExperimentalServerExperimentalWebServerListOutput = {
+  readonly location: Location.PublicRef
+  readonly data: ReadonlyArray<Shell.Info>
+}
+export type ExperimentalServerExperimentalWebServerListOperation<E = never> = (
+  input?: ExperimentalServerExperimentalWebServerListInput,
+) => Effect.Effect<ExperimentalServerExperimentalWebServerListOutput, E>
+
+export type ExperimentalServerExperimentalWebServerStartInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly script: string
+}
+export type ExperimentalServerExperimentalWebServerStartOutput = {
+  readonly location: Location.PublicRef
+  readonly data: Shell.Info
+}
+export type ExperimentalServerExperimentalWebServerStartOperation<E = never> = (
+  input: ExperimentalServerExperimentalWebServerStartInput,
+) => Effect.Effect<ExperimentalServerExperimentalWebServerStartOutput, E>
+
+export type ExperimentalServerExperimentalWebServerOutputInput = {
+  readonly id: Shell.ID
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly cursor?: number | undefined
+  readonly limit?: number | undefined
+}
+export type ExperimentalServerExperimentalWebServerOutputOutput = {
+  readonly location: Location.PublicRef
+  readonly data: {
+    readonly output: string
+    readonly cursor: number
+    readonly size: number
+    readonly truncated: boolean
+  }
+}
+export type ExperimentalServerExperimentalWebServerOutputOperation<E = never> = (
+  input: ExperimentalServerExperimentalWebServerOutputInput,
+) => Effect.Effect<ExperimentalServerExperimentalWebServerOutputOutput, E>
+
+export type ExperimentalServerExperimentalWebServerStopInput = {
+  readonly id: Shell.ID
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+export type ExperimentalServerExperimentalWebServerStopOutput = void
+export type ExperimentalServerExperimentalWebServerStopOperation<E = never> = (
+  input: ExperimentalServerExperimentalWebServerStopInput,
+) => Effect.Effect<ExperimentalServerExperimentalWebServerStopOutput, E>
+
+export type ExperimentalServerExperimentalWebServerCloneInput = { readonly remote: string; readonly directory: string }
+export type ExperimentalServerExperimentalWebServerCloneOutput = { readonly directory: string }
+export type ExperimentalServerExperimentalWebServerCloneOperation<E = never> = (
+  input: ExperimentalServerExperimentalWebServerCloneInput,
+) => Effect.Effect<ExperimentalServerExperimentalWebServerCloneOutput, E>
+
+export type ExperimentalServerExperimentalWebServerUnzipInput = {
+  readonly directory: string
+  readonly payload: globalThis.Uint8Array
+}
+export type ExperimentalServerExperimentalWebServerUnzipOutput = { readonly directory: string }
+export type ExperimentalServerExperimentalWebServerUnzipOperation<E = never> = (
+  input: ExperimentalServerExperimentalWebServerUnzipInput,
+) => Effect.Effect<ExperimentalServerExperimentalWebServerUnzipOutput, E>
+
+export interface ExperimentalServerExperimentalWebServerApi<E = never> {
+  readonly detect: ExperimentalServerExperimentalWebServerDetectOperation<E>
+  readonly list: ExperimentalServerExperimentalWebServerListOperation<E>
+  readonly start: ExperimentalServerExperimentalWebServerStartOperation<E>
+  readonly output: ExperimentalServerExperimentalWebServerOutputOperation<E>
+  readonly stop: ExperimentalServerExperimentalWebServerStopOperation<E>
+  readonly clone: ExperimentalServerExperimentalWebServerCloneOperation<E>
+  readonly unzip: ExperimentalServerExperimentalWebServerUnzipOperation<E>
+}
+
 export type ShellListInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
 export type ShellListOutput = { readonly location: Location.PublicRef; readonly data: ReadonlyArray<Shell.Info> }
 export type ShellListOperation<E = never> = (input?: ShellListInput) => Effect.Effect<ShellListOutput, E>
@@ -3436,6 +3523,7 @@ export interface AppApi<E = never> {
     readonly integration: ExperimentalIntegrationApi<E>
     readonly mcp: ExperimentalMcpApi<E>
     readonly file: ExperimentalFileApi<E>
+    readonly "server.experimental.webServer": ExperimentalServerExperimentalWebServerApi<E>
     readonly migration: ExperimentalMigrationApi<E>
     readonly usage: ExperimentalUsageApi<E>
     readonly flag: ExperimentalFlagApi<E>

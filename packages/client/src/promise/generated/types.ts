@@ -2855,6 +2855,7 @@ export type ConfigEntry =
           sqlite_fts?: boolean
           google_ai_plan?: boolean
           browser_stream_tunnel?: boolean
+          web_server?: boolean
           local_auth?: boolean
           video_generate?: boolean | { model?: string | { providerID: string; model: string; variant?: string } }
           part_rows?: boolean
@@ -5244,6 +5245,58 @@ export type ExperimentalAuthOidcCallbackInput = {
 }
 
 export type ExperimentalAuthOidcCallbackOutput = AuthSession
+
+export type ExperimentalServerExperimentalWebServerDetectInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+
+export type ExperimentalServerExperimentalWebServerDetectOutput = {
+  location: LocationPublicRef
+  data: { directory: string; script: string; command: string }
+}
+
+export type ExperimentalServerExperimentalWebServerListInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+
+export type ExperimentalServerExperimentalWebServerListOutput = { location: LocationPublicRef; data: Array<ShellInfo1> }
+
+export type ExperimentalServerExperimentalWebServerStartInput = {
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly script: string
+}
+
+export type ExperimentalServerExperimentalWebServerStartOutput = { location: LocationPublicRef; data: ShellInfo1 }
+
+export type ExperimentalServerExperimentalWebServerOutputInput = {
+  readonly id: string
+  readonly location?: { readonly directory?: string | undefined } | undefined
+  readonly cursor?: number | undefined
+  readonly limit?: number | undefined
+}
+
+export type ExperimentalServerExperimentalWebServerOutputOutput = {
+  location: LocationPublicRef
+  data: { output: string; cursor: number; size: number; truncated: boolean }
+}
+
+export type ExperimentalServerExperimentalWebServerStopInput = {
+  readonly id: string
+  readonly location?: { readonly directory?: string | undefined } | undefined
+}
+
+export type ExperimentalServerExperimentalWebServerStopOutput = void
+
+export type ExperimentalServerExperimentalWebServerCloneInput = { readonly remote: string; readonly directory: string }
+
+export type ExperimentalServerExperimentalWebServerCloneOutput = { directory: string }
+
+export type ExperimentalServerExperimentalWebServerUnzipInput = {
+  readonly directory: string
+  readonly payload: globalThis.Uint8Array | globalThis.Blob
+}
+
+export type ExperimentalServerExperimentalWebServerUnzipOutput = { directory: string }
 
 export type ShellListInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
 

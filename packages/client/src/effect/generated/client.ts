@@ -326,6 +326,20 @@ import type {
   ExperimentalAuthOidcStartOutput,
   ExperimentalAuthOidcCallbackInput,
   ExperimentalAuthOidcCallbackOutput,
+  ExperimentalServerExperimentalWebServerDetectInput,
+  ExperimentalServerExperimentalWebServerDetectOutput,
+  ExperimentalServerExperimentalWebServerListInput,
+  ExperimentalServerExperimentalWebServerListOutput,
+  ExperimentalServerExperimentalWebServerStartInput,
+  ExperimentalServerExperimentalWebServerStartOutput,
+  ExperimentalServerExperimentalWebServerOutputInput,
+  ExperimentalServerExperimentalWebServerOutputOutput,
+  ExperimentalServerExperimentalWebServerStopInput,
+  ExperimentalServerExperimentalWebServerStopOutput,
+  ExperimentalServerExperimentalWebServerCloneInput,
+  ExperimentalServerExperimentalWebServerCloneOutput,
+  ExperimentalServerExperimentalWebServerUnzipInput,
+  ExperimentalServerExperimentalWebServerUnzipOutput,
   ShellListInput,
   ShellListOutput,
   ShellCreateInput,
@@ -2111,6 +2125,73 @@ const adaptGroupExperimental = (raw: RawClient["server.experimental"]) => ({
   },
 })
 
+const EndpointExperimentalServerExperimentalWebServerDetect =
+  (raw: RawClient["server.experimental.webServer"]) => (input?: ExperimentalServerExperimentalWebServerDetectInput) =>
+    preserveEffect<ExperimentalServerExperimentalWebServerDetectOutput>()(
+      raw["webServer.detect"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalServerExperimentalWebServerList =
+  (raw: RawClient["server.experimental.webServer"]) => (input?: ExperimentalServerExperimentalWebServerListInput) =>
+    preserveEffect<ExperimentalServerExperimentalWebServerListOutput>()(
+      raw["webServer.list"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalServerExperimentalWebServerStart =
+  (raw: RawClient["server.experimental.webServer"]) => (input: ExperimentalServerExperimentalWebServerStartInput) =>
+    preserveEffect<ExperimentalServerExperimentalWebServerStartOutput>()(
+      raw["webServer.start"]({ query: { location: input["location"] }, payload: { script: input["script"] } }).pipe(
+        Effect.mapError(mapClientError),
+      ),
+    )
+
+const EndpointExperimentalServerExperimentalWebServerOutput =
+  (raw: RawClient["server.experimental.webServer"]) => (input: ExperimentalServerExperimentalWebServerOutputInput) =>
+    preserveEffect<ExperimentalServerExperimentalWebServerOutputOutput>()(
+      raw["webServer.output"]({
+        params: { id: input["id"] },
+        query: { location: input["location"], cursor: input["cursor"], limit: input["limit"] },
+      }).pipe(Effect.mapError(mapClientError)),
+    )
+
+const EndpointExperimentalServerExperimentalWebServerStop =
+  (raw: RawClient["server.experimental.webServer"]) => (input: ExperimentalServerExperimentalWebServerStopInput) =>
+    preserveEffect<ExperimentalServerExperimentalWebServerStopOutput>()(
+      raw["webServer.stop"]({ params: { id: input["id"] }, query: { location: input["location"] } }).pipe(
+        Effect.mapError(mapClientError),
+      ),
+    )
+
+const EndpointExperimentalServerExperimentalWebServerClone =
+  (raw: RawClient["server.experimental.webServer"]) => (input: ExperimentalServerExperimentalWebServerCloneInput) =>
+    preserveEffect<ExperimentalServerExperimentalWebServerCloneOutput>()(
+      raw["webServer.clone"]({ payload: { remote: input["remote"], directory: input["directory"] } }).pipe(
+        Effect.mapError(mapClientError),
+      ),
+    )
+
+type ExperimentalServerExperimentalWebServerUnzipRequest = Parameters<
+  RawClient["server.experimental.webServer"]["webServer.unzip"]
+>[0] & { readonly responseMode?: "decoded-only" }
+const EndpointExperimentalServerExperimentalWebServerUnzip =
+  (raw: RawClient["server.experimental.webServer"]) => (input: ExperimentalServerExperimentalWebServerUnzipInput) =>
+    preserveEffect<ExperimentalServerExperimentalWebServerUnzipOutput>()(
+      raw["webServer.unzip"]({
+        query: { directory: input["directory"] },
+        payload: input["payload"],
+      } as ExperimentalServerExperimentalWebServerUnzipRequest).pipe(Effect.mapError(mapClientError)),
+    )
+
+const adaptGroupExperimentalServerExperimentalWebServer = (raw: RawClient["server.experimental.webServer"]) => ({
+  detect: EndpointExperimentalServerExperimentalWebServerDetect(raw),
+  list: EndpointExperimentalServerExperimentalWebServerList(raw),
+  start: EndpointExperimentalServerExperimentalWebServerStart(raw),
+  output: EndpointExperimentalServerExperimentalWebServerOutput(raw),
+  stop: EndpointExperimentalServerExperimentalWebServerStop(raw),
+  clone: EndpointExperimentalServerExperimentalWebServerClone(raw),
+  unzip: EndpointExperimentalServerExperimentalWebServerUnzip(raw),
+})
+
 const EndpointShellList = (raw: RawClient["server.shell"]) => (input?: ShellListInput) =>
   preserveEffect<ShellListOutput>()(
     raw["shell.list"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError)),
@@ -2347,6 +2428,9 @@ const adaptClient = (raw: RawClient) => {
       integration: adaptGroupExperimentalIntegration(raw["server.integration"]),
       mcp: adaptGroupExperimentalMcp(raw["server.mcp"]),
       file: adaptGroupExperimentalFile(raw["server.fs"]),
+      "server.experimental.webServer": adaptGroupExperimentalServerExperimentalWebServer(
+        raw["server.experimental.webServer"],
+      ),
       migration: adaptGroupExperimentalMigration(raw["server.migration"]),
       usage: adaptGroupExperimentalUsage(raw["server.usage"]),
       flag: adaptGroupExperimentalFlag(raw["server.flag"]),
