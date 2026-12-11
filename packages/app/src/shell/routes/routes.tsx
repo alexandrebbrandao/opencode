@@ -1,10 +1,11 @@
 import { Route, useParams } from "@solidjs/router"
 import { createMemo, lazy, Show, Suspense, type ParentProps } from "solid-js"
+import { AutomationSourceProvider } from "@/automations/source"
 import { Home } from "@/home/route"
 import { ServerProvider } from "@/runtime/server/current"
 import { useGlobal } from "@/runtime/server/runtime"
 import { ServerConnection, useServers } from "@/runtime/server/registry"
-import { isServerUnauthorized } from "@/runtime/server/health-machine"
+
 import { SessionPanelFrame, SessionRouteFrame } from "@/session/session-frame"
 import { ServerSignedOutPanel } from "@/session/server-unavailable-panel"
 import { sessionKeyOpen } from "@/shell/state/helpers"
@@ -23,15 +24,23 @@ const DraftRoute = lazy(() => import("@/new-session/route").then((module) => ({ 
 
 const SettingsScreen = lazy(() => import("@/settings/shell").then((module) => ({ default: module.SettingsScreen })))
 
+const AutomationsScreen = lazy(() =>
+  import("@/automations/route").then((module) => ({ default: module.AutomationsScreen })),
+)
+
+const WebServerScreen = lazy(() =>
+  import("@/web-server/route").then((module) => ({ default: module.WebServerScreen })),
+)
+
 const ConnectServerScreen = lazy(() =>
   import("@/servers/connect/screen").then((module) => ({ default: module.ConnectServerScreen })),
 )
 
 // The dev server and Beta only. Both are fixed at build time, so other builds, prod included, drop the import and never
-// contain the lab, its stories or knobs. Beta loads it as its own chunk, only when /components opens.
-const ComponentsLab =
+// contain the lab, its pages or knobs. Beta loads it as its own chunk, only when /components opens.
+const Lab =
   import.meta.env.DEV || import.meta.env.VITE_OPENCODE_CHANNEL === "beta"
-    ? lazy(() => import("@/components-lab/lab"))
+    ? lazy(() => import("@/lab/lab"))
     : undefined
 
 const TargetSessionRouteContent = lazy(() =>
@@ -45,6 +54,10 @@ export function preloadRoute(url: string) {
 
   if (pathname === "/settings") return SettingsScreen.preload().then(() => undefined)
 
+  if (pathname === "/automations") return AutomationsScreen.preload().then(() => undefined)
+
+  if (pathname === "/web-server") return WebServerScreen.preload().then(() => undefined)
+
   if (/^\/server\/[^/]+\/session\/[^/]+$/.test(pathname))
     return TargetSessionRouteContent.preload().then(() => undefined)
 
@@ -55,6 +68,8 @@ export function AppRoutes() {
   return (
     <Route component={AppLayout}>
       <Route path="/" component={Home} />
+      <Route path="/automations" component={AutomationsScreen} />
+      <Route path="/web-server" component={WebServerScreen} />
       <Route path="/settings" component={SettingsScreen} />
       <Route
         path="/server/:serverKey/session/:id"
@@ -75,7 +90,7 @@ export function AppRoutes() {
         )}
       />
       <Route path="/new-session" component={DraftRoute} />
-      {ComponentsLab && <Route path="/components" component={ComponentsLab} />}
+      {Lab && <Route path="/components" component={Lab} />}
     </Route>
   )
 }
@@ -113,13 +128,17 @@ function AppLayout(props: ParentProps) {
   const global = useGlobal()
   const tabs = useTabs()
 
-  // A lone server that rejects our credentials (e.g. the web app before pairing) has nothing else to show.
+  // A lone server that rejects our credentials (e.g. the web app before pairing) has nothing else to show. Its 401
+  // already says which sign-ins it takes, so the connect screen can open on that form instead of the pairing link.
   const signedOut = () => {
     const only = servers.list.length === 1 ? servers.list[0] : undefined
 
     if (only?.type !== "http") return
 
-    return isServerUnauthorized(global.servers.health[ServerConnection.key(only)]) ? only : undefined
+    const health = global.servers.health[ServerConnection.key(only)]
+    if (health?.type !== "unauthorized") return
+
+    return { url: only.http.url, methods: health.methods }
   }
 
   // The layout keeps the side tabs of a limited number of sessions, and of every session open in a shell tab. It is
@@ -127,11 +146,16 @@ function AppLayout(props: ParentProps) {
   const open = () => (tabs.restoreReady() ? (key: string) => sessionKeyOpen(key, tabs.store, servers.scope) : undefined)
 
   return (
-    <Show when={servers.list.length > 0 && !signedOut()} fallback={<ConnectServerScreen url={signedOut()?.http.url} />}>
+    <Show
+      when={servers.list.length > 0 && !signedOut()}
+      fallback={<ConnectServerScreen url={signedOut()?.url} methods={signedOut()?.methods} />}
+    >
       <LayoutProvider open={open}>
         <SettingsSurfaceProvider>
           <PluginAttachment>
-            <Shell>{props.children}</Shell>
+            <AutomationSourceProvider>
+              <Shell>{props.children}</Shell>
+            </AutomationSourceProvider>
           </PluginAttachment>
         </SettingsSurfaceProvider>
       </LayoutProvider>

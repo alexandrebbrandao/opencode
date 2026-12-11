@@ -28,6 +28,7 @@ import { makeLocationGroup } from "./groups/location.js"
 import { IntegrationGroup } from "./groups/integration.js"
 import { WebSearchGroup } from "./groups/websearch.js"
 import { UsageGroup } from "./groups/usage.js"
+import { FlagGroup } from "./groups/flag.js"
 import { makeMcpGroup } from "./groups/mcp.js"
 import { CredentialGroup } from "./groups/credential.js"
 import { ProjectGroup } from "./groups/project.js"
@@ -35,6 +36,7 @@ import { WorktreeGroup } from "./groups/worktree.js"
 import { VcsGroup } from "./groups/vcs.js"
 import { MigrationGroup } from "./groups/migration.js"
 import { ConfigGroup } from "./groups/config.js"
+import { makeWebServerGroup } from "./groups/experimental/web-server.js"
 
 type LocationGroups<LocationId extends HttpApiMiddleware.AnyId> =
   | HttpApiGroup.AddMiddleware<typeof AgentGroup, LocationId>
@@ -44,6 +46,7 @@ type LocationGroups<LocationId extends HttpApiMiddleware.AnyId> =
   | HttpApiGroup.AddMiddleware<typeof IntegrationGroup, LocationId>
   | HttpApiGroup.AddMiddleware<typeof WebSearchGroup, LocationId>
   | HttpApiGroup.AddMiddleware<typeof UsageGroup, LocationId>
+  | HttpApiGroup.AddMiddleware<typeof FlagGroup, LocationId>
   | HttpApiGroup.AddMiddleware<typeof FileSystemGroup, LocationId>
   | HttpApiGroup.AddMiddleware<typeof CommandGroup, LocationId>
   | HttpApiGroup.AddMiddleware<typeof SkillGroup, LocationId>
@@ -78,6 +81,10 @@ type LocationGroup<LocationId extends HttpApiMiddleware.AnyId, LocationService> 
   typeof makeLocationGroup<LocationId, LocationService>
 >
 
+type WebServerGroup<LocationId extends HttpApiMiddleware.AnyId, LocationService> = ReturnType<
+  typeof makeWebServerGroup<LocationId, LocationService>
+>
+
 type MixedMiddlewareGroups<
   LocationId extends HttpApiMiddleware.AnyId,
   LocationService,
@@ -105,6 +112,7 @@ type ApiGroups<
   | typeof ProjectGroup
   | LocationGroups<LocationId>
   | LocationGroup<LocationId, LocationService>
+  | WebServerGroup<LocationId, LocationService>
   | PtyGroups<LocationId, LocationService>
   | McpGroups<LocationId, LocationService>
   | FormGroups<LocationId, LocationService>
@@ -188,6 +196,7 @@ const makeApiFromGroup = <
     .add(eventGroup)
     .add(makePtyGroup(locationMiddleware))
     .add(ExperimentalGroup)
+    .add(makeWebServerGroup(locationMiddleware))
     .add(ShellGroup.middleware(locationMiddleware))
     .add(ReferenceGroup.middleware(locationMiddleware))
     .add(WorktreeGroup)
@@ -196,6 +205,7 @@ const makeApiFromGroup = <
     .add(MigrationGroup)
     .add(WebSearchGroup.middleware(locationMiddleware))
     .add(UsageGroup.middleware(locationMiddleware))
+    .add(FlagGroup.middleware(locationMiddleware))
     .add(ConfigGroup.middleware(locationMiddleware))
     .annotateMerge(
       OpenApi.annotations({

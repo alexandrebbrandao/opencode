@@ -1,6 +1,7 @@
 export * as ServerProcess from "./process"
 
 import { NodeHttpServer } from "@effect/platform-node"
+import { BrowserTunnelGateway } from "@opencode/core/experimental/browser-tunnel"
 import { Bus } from "@opencode/core/bus"
 import { SessionRestart } from "@opencode/core/session/execution/restart"
 import { Automation } from "@opencode/core/automation"
@@ -8,9 +9,11 @@ import { SessionSearchBuild } from "@opencode/core/session/search-build"
 import { InstallationEvent } from "@opencode/schema/installation-event"
 import { hasPtyConnectTicketURL } from "@opencode/protocol/groups/pty"
 import { hasPersistentPtyConnectTicketURL } from "@opencode/protocol/groups/persistent-pty"
+import { hasBrowserTunnelUpgrade } from "@opencode/protocol/groups/experimental/browser-tunnel"
 import { hasMcpClientTicketURL } from "@opencode/protocol/groups/mcp"
 import { isMachineLinkUpgrade } from "@opencode/protocol/groups/machine"
 import { isPairingConnectURL } from "@opencode/protocol/groups/server"
+import { isSignInURL } from "@opencode/protocol/groups/auth"
 import { Global } from "@opencode/util/global"
 import { Cause, Context, Effect, Exit, Latch, Layer, Option, Ref, Scope } from "effect"
 import { HttpMiddleware, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
@@ -75,6 +78,8 @@ export const start = Effect.fn("ServerProcess.start")(function* <E, R>(
   const machinesFlag = yield* Ref.make(Effect.succeed(false))
   const app = dispatch(
     password,
+    options.auth,
+    ServerAuth.methodsRequested(options),
     status,
     application,
     machinesFlag,
@@ -132,6 +137,12 @@ export const start = Effect.fn("ServerProcess.start")(function* <E, R>(
     yield* Effect.forkIn(Context.get(context, Automation.Service).run, applicationScope)
     // Likewise the one-time session search build, once a location has sqlite_fts on.
     yield* Effect.forkIn(Context.get(context, SessionSearchBuild.Service).run, applicationScope)
+    const boundAddress = bound.server.address()
+    if (boundAddress && typeof boundAddress !== "string") {
+      const gateway = Context.get(context, BrowserTunnelGateway.Service)
+      yield* gateway.addReservedLocalPort(boundAddress.port)
+      yield* Scope.addFinalizer(applicationScope, gateway.removeReservedLocalPort(boundAddress.port))
+    }
     yield* Ref.set(machinesFlag, yield* machinesEnabled.pipe(Effect.provide(context)))
     yield* Ref.set(application, Option.some(Context.get(context, HttpRouter.HttpRouter).asHttpEffect()))
     yield* status.ready
@@ -197,6 +208,8 @@ function addressInUse(error: unknown) {
 
 function dispatch(
   password: string,
+  authOptions: ServerOptions["auth"],
+  methods: ReadonlyArray<ServerAuth.Method>,
   status: Status.Interface,
   application: Ref.Ref<Option.Option<App>>,
   machinesFlag: Ref.Ref<Effect.Effect<boolean>>,
@@ -204,7 +217,13 @@ function dispatch(
   urls: () => ReadonlyArray<string>,
   tmp: string,
 ): App {
-  const auth = ServerAuth.Config.of({ password: Option.some(password), username: "opencode" })
+  const auth = ServerAuth.Config.of({
+    password: Option.some(password),
+    username: "opencode",
+    methods,
+    ldap: authOptions?.ldap,
+    oidc: authOptions?.oidc,
+  })
   return Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
     const url = new URL(request.url, "http://localhost")
@@ -213,20 +232,26 @@ function dispatch(
     const machines = yield* Ref.get(machinesFlag)
     const ready = state.type === "ready" && Option.isSome(app)
     if (request.method === "GET" && url.pathname === "/api/info" && !ready) {
-      if (!(yield* authorizedRequest(request, auth))) return unauthorizedResponse(request)
+      // The application is not built yet, so database sessions cannot verify here: local-mode clients
+      // holding one retry until ready, while the shared password keeps boot-window polling working.
+      if (!(yield* authorizedRequest(request, auth))) return unauthorizedResponse(request, authMethods(auth))
       return yield* infoResponse(status, version, urls, tmp)
     }
-    if (
+    // Pre-boot, database sessions cannot verify, so the shared password gates the boot window (local-mode
+    // clients holding one retry until ready). Once ready in local mode, the application's middleware owns
+    // authorization: it verifies database sessions, which this pre-router gate cannot.
+    const gated =
       !isPairingConnectURL(url) &&
+      !isSignInURL(url) &&
       (!ready ||
         (!hasPtyConnectTicketURL(url) &&
           !hasPersistentPtyConnectTicketURL(url) &&
           !hasMcpClientTicketURL(url) &&
+          !hasBrowserTunnelUpgrade(request) &&
           // With machines off the link's path is an unknown route, and gets this 401 like one.
-          !(isMachineLinkUpgrade(request) && (yield* machines)))) &&
-      !(yield* authorizedRequest(request, auth))
-    )
-      return unauthorizedResponse(request)
+          !(isMachineLinkUpgrade(request) && (yield* machines))))
+    if ((!ready || !ServerAuth.identityEnabled(auth)) && gated && !(yield* authorizedRequest(request, auth)))
+      return unauthorizedResponse(request, authMethods(auth))
     if (ready) return yield* app.value
     return unavailable(state)
   })
@@ -272,3 +297,7 @@ function unavailable(status: Status.State) {
 const installRestartContinuity = Effect.fnUntraced(function* (restart: SessionRestart.Interface) {
   yield* Effect.forkScoped(restart.resumeSuspendedSessions)
 })
+
+function authMethods(auth: ServerAuth.Info): ReadonlyArray<ServerAuth.Method> {
+  return auth.methods
+}

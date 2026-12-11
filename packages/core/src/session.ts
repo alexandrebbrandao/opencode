@@ -23,6 +23,7 @@ import { SessionSchema } from "./session/schema.js"
 import { RelativePath } from "./schema.js"
 import { Agent } from "@opencode/schema/agent"
 import type { Permission } from "@opencode/schema/permission"
+import type { ServerIdentity } from "@opencode/schema/server-identity"
 import { App } from "./app.js"
 import { Slug } from "./util/slug.js"
 import path from "path"
@@ -40,6 +41,7 @@ import {
   MessageNotFoundError,
   NotFoundError,
   PromptConflictError,
+  ShellStartError,
   SkillNotFoundError,
   SyntheticConflictError,
 } from "./session/error.js"
@@ -67,6 +69,8 @@ import type { EventLog } from "@opencode/schema/event-log"
 import type { FileDiff } from "@opencode/schema/file-diff"
 import { Job } from "./job.js"
 import type { Command } from "./command.js"
+import type { Environment } from "./environment/index.js"
+import { SessionCwd } from "./session/cwd.js"
 import { SessionEnvironment } from "./session/environment.js"
 import { InstructionEntry } from "./session/instruction-entry.js"
 
@@ -93,6 +97,10 @@ type CreateBaseInput = {
   model?: Model.Ref
   metadata?: SessionSchema.Metadata
   permissions?: Permission.Ruleset
+  /** Experimental: a working directory for bare paths and commands; a child inherits its parent's when omitted. */
+  cwd?: Environment.Place
+  /** The local account creating the session; the server's request layer fills it, other callers have no account. */
+  createdBy?: ServerIdentity.UserID
 }
 type CreateInput = CreateBaseInput &
   ({ location: Location.Ref; parentID?: never } | { parentID: SessionSchema.ID; location?: never })
@@ -102,6 +110,7 @@ type CompactInput = Parameters<Session.Handle["compact"]>[0] & { sessionID: Sess
 type ForkInput = {
   sessionID: SessionSchema.ID
   before?: SessionMessage.ID
+  createdBy?: ServerIdentity.UserID
 }
 
 export {
@@ -115,6 +124,7 @@ export {
   MessageNotFoundError,
   NotFoundError,
   PromptConflictError,
+  ShellStartError,
   SkillNotFoundError,
   SyntheticConflictError,
 }
@@ -208,6 +218,13 @@ export interface Interface {
     sessionID: SessionSchema.ID
     permissions: Permission.Ruleset
   }) => Effect.Effect<void, NotFoundError>
+  /** Experimental: the Session's working directory, if one was set. */
+  readonly cwd: (sessionID: SessionSchema.ID) => Effect.Effect<Environment.Place | undefined, NotFoundError>
+  /** Experimental: set or clear the Session's working directory; undefined clears it. */
+  readonly setCwd: (input: {
+    sessionID: SessionSchema.ID
+    cwd: Environment.Place | undefined
+  }) => Effect.Effect<void, NotFoundError>
   readonly move: SessionMove.Interface["move"]
   readonly prompt: (
     input: Parameters<Session.Handle["prompt"]>[0] & { sessionID: SessionSchema.ID },
@@ -215,10 +232,9 @@ export interface Interface {
     onAccepted?: Effect.Effect<void>,
   ) => ReturnType<Session.Handle["prompt"]>
   /** Generates text from current Session context without admitting input or mutating history. Its usage counts toward the Session's totals. */
-  readonly generate: (input: {
-    sessionID: SessionSchema.ID
-    prompt: string
-  }) => Effect.Effect<SessionGenerate.Result, NotFoundError | SessionGenerate.Error>
+  readonly generate: (
+    input: Omit<SessionGenerate.Input, "session"> & { sessionID: SessionSchema.ID },
+  ) => Effect.Effect<SessionGenerate.Result, NotFoundError | SessionGenerate.Error>
   readonly command: (input: {
     sessionID: SessionSchema.ID
     command: string
@@ -317,6 +333,7 @@ const layer = Layer.effect(
               metadata: input.metadata ?? parent?.metadata,
               permissions: input.permissions ?? parent?.permissions,
               model: input.model,
+              createdBy: input.createdBy,
             },
             { location },
           )
@@ -337,6 +354,10 @@ const layer = Layer.effect(
             }),
           )
         if (projected.type === "existing") return projected.session
+        const inherited =
+          input.cwd === undefined && input.parentID ? yield* SessionCwd.read(db, input.parentID) : undefined
+        const cwd = input.cwd ?? inherited
+        if (cwd) yield* SessionCwd.write(db, sessionID, cwd)
         // TODO: Restore recorded sessions onto replacement synchronized workspaces in a future API slice.
         return yield* result.get(sessionID).pipe(Effect.orDie)
       }),
@@ -380,6 +401,7 @@ const layer = Layer.effect(
             sessionID,
             parentID: parent.id,
             boundary: { type: input.before ? "before" : "through", messageID: boundary.id },
+            createdBy: input.createdBy,
             ...inherited,
           })
           .pipe(Effect.provideService(SessionBlob.ForkMedia, media))
@@ -497,7 +519,8 @@ const layer = Layer.effect(
       prompt: (input, onAccepted) => sessions.forSession(input.sessionID).prompt(input, onAccepted),
       generate: Effect.fn("Session.generate")(function* (input) {
         const session = yield* result.get(input.sessionID)
-        return yield* SessionGenerate.generate({ session, prompt: input.prompt }).pipe(
+        const { sessionID: _, ...rest } = input
+        return yield* SessionGenerate.generate({ ...rest, session }).pipe(
           Effect.provideService(Instance.Service, instances),
           Effect.provideService(Database.Service, database),
           Effect.provideService(LLMClient.Service, llm),
@@ -519,6 +542,14 @@ const layer = Layer.effect(
       unarchive: (sessionID) => sessions.forSession(sessionID).unarchive(),
       setMetadata: (input) => sessions.forSession(input.sessionID).setMetadata(input),
       setPermissions: (input) => sessions.forSession(input.sessionID).setPermissions(input),
+      cwd: Effect.fn("Session.cwd")(function* (sessionID) {
+        yield* result.get(sessionID)
+        return yield* SessionCwd.read(db, sessionID)
+      }),
+      setCwd: Effect.fn("Session.setCwd")(function* (input) {
+        yield* result.get(input.sessionID)
+        yield* SessionCwd.write(db, input.sessionID, input.cwd)
+      }),
       move: moves.move,
       compact: (input) => sessions.forSession(input.sessionID).compact(input),
       wait: (sessionID) => sessions.forSession(sessionID).wait(),

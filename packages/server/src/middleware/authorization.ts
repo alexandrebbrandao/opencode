@@ -1,13 +1,22 @@
 import { ServerAuth } from "../auth"
+import { RequestIdentity } from "../request-identity"
 import { UnauthorizedError } from "@opencode/protocol/errors"
 import { Authorization } from "@opencode/protocol/middleware/authorization"
 export { Authorization } from "@opencode/protocol/middleware/authorization"
+import { ServerIdentity } from "@opencode/core/server-identity"
 import { PTY_CONNECT_PATH, PTY_CONNECT_TICKET_QUERY } from "@opencode/protocol/groups/pty"
 import { PERSISTENT_PTY_CONNECT_PATH } from "@opencode/protocol/groups/persistent-pty"
 import { MCP_CLIENT_PATH } from "@opencode/protocol/groups/mcp"
+import { BROWSER_TUNNEL_PATH, hasBrowserTunnelUpgrade } from "@opencode/protocol/groups/experimental/browser-tunnel"
 import { isWebSocketUpgrade, MACHINE_LINK_PATH } from "@opencode/protocol/groups/machine"
 import { PAIRING_CONNECT_PATH } from "@opencode/protocol/groups/server"
-import { Effect, Layer, Redacted } from "effect"
+import {
+  AUTH_LOGIN_PATH,
+  AUTH_OIDC_CALLBACK_PATH,
+  AUTH_OIDC_START_PATH,
+  AUTH_REGISTER_PATH,
+} from "@opencode/protocol/groups/auth"
+import { Effect, Layer, Option, Redacted } from "effect"
 import { Base64 } from "effect/encoding"
 import { HttpEffect, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 
@@ -50,26 +59,68 @@ function challengeRequest(request: HttpServerRequest.HttpServerRequest) {
 }
 
 // Matches what the Authorization middleware encodes, for requests rejected before the HttpApi runs.
-export function unauthorizedResponse(request: HttpServerRequest.HttpServerRequest) {
+export function unauthorizedResponse(
+  request: HttpServerRequest.HttpServerRequest,
+  methods: ReadonlyArray<ServerAuth.Method> = [],
+) {
   return HttpServerResponse.jsonUnsafe(
-    { _tag: "UnauthorizedError", message: UNAUTHORIZED_MESSAGE },
+    { _tag: "UnauthorizedError", message: UNAUTHORIZED_MESSAGE, methods: [...methods] },
     { status: 401, headers: challengeRequest(request) ? { "www-authenticate": WWW_AUTHENTICATE } : undefined },
   )
 }
 
+// Same-site pages on other ports still send this cookie, so only same-origin requests may use it.
+function sessionCookieToken(request: HttpServerRequest.HttpServerRequest) {
+  const token = request.cookies[ServerAuth.sessionCookieName(request.headers.host)]
+  if (!token) return
+  const origin = request.headers.origin
+  if (origin !== undefined && URL.parse(origin)?.host !== request.headers.host) return
+  return token
+}
+
+const denied = (request: HttpServerRequest.HttpServerRequest, methods: ReadonlyArray<ServerAuth.Method>) =>
+  Effect.gen(function* () {
+    if (challengeRequest(request))
+      yield* HttpEffect.appendPreResponseHandler((_request, response) =>
+        Effect.succeed(HttpServerResponse.setHeader(response, "www-authenticate", WWW_AUTHENTICATE)),
+      )
+    return yield* new UnauthorizedError({
+      message: UNAUTHORIZED_MESSAGE,
+      methods: [...methods],
+    })
+  })
+
+function authorizedSessionCookie(request: HttpServerRequest.HttpServerRequest, config: ServerAuth.Info) {
+  const token = sessionCookieToken(request)
+  return token !== undefined && ServerAuth.verifySession(token, config)
+}
+
+/** Whether the request carries the shared password or its cookie: the only credential outside local accounts. */
 export function authorizedRequest(request: HttpServerRequest.HttpServerRequest, config: ServerAuth.Info) {
   return credentialFromRequest(request).pipe(
-    Effect.map((credential) => ServerAuth.authorized(credential, config) || authorizedSessionCookie(request, config)),
+    Effect.flatMap((credential) =>
+      Effect.succeed(ServerAuth.authorized(credential, config) || authorizedSessionCookie(request, config)),
+    ),
   )
 }
 
-function authorizedSessionCookie(request: HttpServerRequest.HttpServerRequest, config: ServerAuth.Info) {
-  const token = request.cookies[ServerAuth.sessionCookieName(request.headers.host)]
-  if (!token) return false
-  // Same-site pages on other ports still send this cookie, so only same-origin requests may use it.
-  const origin = request.headers.origin
-  if (origin !== undefined && URL.parse(origin)?.host !== request.headers.host) return false
-  return ServerAuth.verifySession(token, config)
+/** The database session verified by the request's Basic password or session cookie, or undefined when neither works. */
+function verifiedIdentityRequest(
+  request: HttpServerRequest.HttpServerRequest,
+  identity: ServerIdentity.Interface,
+): Effect.Effect<ServerIdentity.Verified | undefined> {
+  return credentialFromRequest(request).pipe(
+    Effect.flatMap((credential) => {
+      const token = Redacted.value(credential.password)
+      const cookieToken = sessionCookieToken(request)
+      if (token === "" && cookieToken === undefined) return Effect.succeed(undefined)
+      return Effect.gen(function* () {
+        const verified = token === "" ? undefined : yield* identity.verify(token)
+        if (verified !== undefined) return verified
+        return cookieToken !== undefined ? yield* identity.verify(cookieToken) : undefined
+      })
+    }),
+  )
 }
 
 export const authorizationLayer = Layer.effect(
@@ -77,20 +128,31 @@ export const authorizationLayer = Layer.effect(
   Effect.gen(function* () {
     const config = yield* ServerAuth.Config
     if (!ServerAuth.required(config)) return Authorization.of((effect) => effect)
+    const methods = config.methods
     return Authorization.of((effect) =>
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
         const route = yield* HttpRouter.RouteContext
-        // Ticketed PTY and client MCP connects (browsers cannot set headers on WebSocket upgrades) and pairing links
-        // skip credential checks here; their handlers consume and validate the ticket or code. Use the
-        // route selected by Effect so authorization and dispatch cannot disagree about the request path.
+        // Identities verify tokens against the database, so the service is only there when one is enabled;
+        // serviceOption keeps the check buildable without it.
+        const identity = ServerAuth.identityEnabled(config)
+          ? Option.getOrUndefined(yield* Effect.serviceOption(ServerIdentity.Service))
+          : undefined
+        // Ticketed PTY and client MCP connects (browsers cannot set headers on WebSocket upgrades), pairing
+        // links, and local sign-in skip credential checks here; their handlers consume and validate the
+        // ticket, code, or credentials. Use the route selected by Effect so authorization and dispatch cannot
+        // disagree about the request path.
         const url = new URL(request.url, "http://localhost")
         if (
           ((route.route.path === PTY_CONNECT_PATH ||
             route.route.path === PERSISTENT_PTY_CONNECT_PATH ||
             route.route.path === MCP_CLIENT_PATH) &&
             !!url.searchParams.get(PTY_CONNECT_TICKET_QUERY)) ||
-          route.route.path === PAIRING_CONNECT_PATH
+          route.route.path === PAIRING_CONNECT_PATH ||
+          route.route.path === AUTH_REGISTER_PATH ||
+          route.route.path === AUTH_LOGIN_PATH ||
+          route.route.path === AUTH_OIDC_START_PATH ||
+          route.route.path === AUTH_OIDC_CALLBACK_PATH
         )
           return yield* effect
         // A machine's link takes no server password: a worker holding it could call the whole API. Only a WebSocket
@@ -99,12 +161,19 @@ export const authorizationLayer = Layer.effect(
         // request to the route is checked like the rest, and with machines off the handler answers the upgrade as an
         // unknown route.
         if (route.route.path === MACHINE_LINK_PATH && isWebSocketUpgrade(request)) return yield* effect
+        // Browser stream tunnel upgrades authenticate with a short-lived, single-use attachment-bound ticket
+        // in the x-opencode-browser-ticket header, consumed atomically by the handler.
+        if (route.route.path === BROWSER_TUNNEL_PATH && hasBrowserTunnelUpgrade(request)) return yield* effect
+        if (identity !== undefined) {
+          // Local accounts authorize only with database sessions; the shared password grants nothing. The
+          // token rides the Basic password field (query tokens decode into it too) or the session cookie.
+          // Verification happens once here so handlers see the account the request belongs to.
+          const verified = yield* verifiedIdentityRequest(request, identity)
+          if (verified === undefined) return yield* denied(request, methods)
+          return yield* Effect.provideService(effect, RequestIdentity, verified)
+        }
         if (yield* authorizedRequest(request, config)) return yield* effect
-        if (challengeRequest(request))
-          yield* HttpEffect.appendPreResponseHandler((_request, response) =>
-            Effect.succeed(HttpServerResponse.setHeader(response, "www-authenticate", WWW_AUTHENTICATE)),
-          )
-        return yield* new UnauthorizedError({ message: UNAUTHORIZED_MESSAGE })
+        return yield* denied(request, methods)
       }),
     )
   }),

@@ -40,7 +40,11 @@ export class RpcInternalError extends Schema.TaggedError<RpcInternalError>()(
 
 export class UnauthorizedError extends Schema.TaggedError<UnauthorizedError>()(
   "UnauthorizedError",
-  { message: Schema.String },
+  {
+    message: Schema.String,
+    // How the server accepts sign-ins, so a client that only got a 401 knows which form to offer.
+    methods: Schema.optional(Schema.Array(Schema.Literals(["password", "local", "ldap", "oidc"]))),
+  },
   { httpApiStatus: 401 },
 ) {}
 
@@ -179,6 +183,15 @@ export class SkillNotFoundError extends Schema.TaggedError<SkillNotFoundError>()
     message: Schema.String,
   },
   { httpApiStatus: 404 },
+) {}
+
+export class SkillLoadError extends Schema.TaggedError<SkillLoadError>()(
+  "SkillLoadError",
+  {
+    skill: Skill.ID,
+    message: Schema.String,
+  },
+  { httpApiStatus: 502 },
 ) {}
 
 export class McpServerNotFoundError extends Schema.TaggedError<McpServerNotFoundError>()(
@@ -374,6 +387,15 @@ export class MachineNotFoundError extends Schema.TaggedError<MachineNotFoundErro
   "MachineNotFoundError",
   {
     machine: Schema.String,
+    message: Schema.String,
+  },
+  { httpApiStatus: 404 },
+) {}
+
+export class PushDeviceNotFoundError extends Schema.TaggedError<PushDeviceNotFoundError>()(
+  "PushDeviceNotFoundError",
+  {
+    deviceID: Schema.String,
     message: Schema.String,
   },
   { httpApiStatus: 404 },

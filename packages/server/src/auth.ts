@@ -3,30 +3,78 @@ export * as ServerAuth from "./auth"
 import { Context, Layer, Option, Redacted } from "effect"
 import { createHmac, timingSafeEqual } from "node:crypto"
 
+import { Flag } from "@opencode/core/flag"
+import type { LdapOptions, OidcOptions } from "@opencode/core/server-identity"
+
+import type { ServerOptions } from "./options"
+
 export type DecodedCredentials = {
   readonly username: string
   readonly password: Redacted.Redacted
 }
 
+/** How this server accepts a sign-in. `password` is the shared server password; the rest are identities. */
+export type Method = "password" | "local" | "ldap" | "oidc"
+
 export type Info = {
   readonly password: Option.Option<string>
   readonly username: string
+  readonly methods: ReadonlyArray<Method>
+  readonly ldap?: LdapOptions
+  readonly oidc?: OidcOptions
 }
 
 export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
 
 export class Config extends Context.Service<Config, Info>()("@opencode/ServerAuthConfig") {
-  static configLayer(input: Pick<Info, "password">) {
+  static configLayer(input: Pick<Info, "password" | "methods" | "ldap" | "oidc">) {
     return Layer.succeed(this, this.of({ ...input, username: "opencode" }))
   }
 
   static get layer() {
-    return this.configLayer({ password: Option.none() })
+    return this.configLayer({ password: Option.none(), methods: [] })
   }
 }
 
+/**
+ * The methods at boot. Any configured identity provider replaces the shared password, as local accounts do;
+ * `auth.local: false` disables the channel default so a directory-only server does not also offer local accounts.
+ */
+export function methodsRequested(options: ServerOptions | undefined): ReadonlyArray<Method> {
+  const local =
+    options?.auth?.local ??
+    Flag.resolve({
+      entries: [],
+      channel: options?.app?.channel ?? "unknown",
+      overrides: process.env.OPENCODE_FLAGS,
+    }).local_auth.enabled
+  const methods: Method[] = []
+  if (local) methods.push("local")
+  if (options?.auth?.ldap !== undefined) methods.push("ldap")
+  if (options?.auth?.oidc !== undefined) methods.push("oidc")
+  if (methods.length > 0) return methods
+  return options?.password ? ["password"] : []
+}
+
 export function required(config: Info) {
-  return Option.isSome(config.password) && config.password.value !== ""
+  return config.methods.length > 0
+}
+
+/** Whether requests authorize with database sessions instead of the shared password or its signed cookie. */
+export function identityEnabled(config: Info) {
+  return config.methods.some((method) => method !== "password")
+}
+
+export function localEnabled(config: Info) {
+  return config.methods.includes("local")
+}
+
+export function ldapEnabled(config: Info) {
+  return config.methods.includes("ldap")
+}
+
+export function oidcEnabled(config: Info) {
+  return config.methods.includes("oidc")
 }
 
 // Session tokens issued by pairing links are accepted anywhere the password is.

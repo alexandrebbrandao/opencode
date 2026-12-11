@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import type { DatabaseMigration } from "./migration.js"
 
-const schema: Omit<DatabaseMigration.Migration, "id"> = {
+const schema: Omit<DatabaseMigration.Imperative, "id"> = {
   up(tx) {
     return Effect.gen(function* () {
       yield* tx.run(`
@@ -59,6 +59,21 @@ const schema: Omit<DatabaseMigration.Migration, "id"> = {
           \`retry_at\` integer,
           \`state\` text,
           \`event_position\` text,
+          \`time_created\` integer NOT NULL,
+          \`time_updated\` integer NOT NULL
+        );
+      `)
+      yield* tx.run(`
+        CREATE TABLE \`blob_v2\` (
+          \`id\` text PRIMARY KEY,
+          \`session_id\` text,
+          \`mime\` text NOT NULL,
+          \`bytes\` integer NOT NULL,
+          \`name\` text,
+          \`width\` integer,
+          \`height\` integer,
+          \`duration_ms\` integer,
+          \`metadata\` text,
           \`time_created\` integer NOT NULL,
           \`time_updated\` integer NOT NULL
         );
@@ -166,6 +181,32 @@ const schema: Omit<DatabaseMigration.Migration, "id"> = {
         );
       `)
       yield* tx.run(`
+        CREATE TABLE \`server_session\` (
+          \`id\` text PRIMARY KEY,
+          \`user_id\` text,
+          \`method\` text NOT NULL,
+          \`expires_at\` integer NOT NULL,
+          \`revoked_at\` integer,
+          \`time_created\` integer NOT NULL,
+          \`time_updated\` integer NOT NULL,
+          CONSTRAINT \`fk_server_session_user_id_server_user_id_fk\` FOREIGN KEY (\`user_id\`) REFERENCES \`server_user\`(\`id\`) ON DELETE CASCADE
+        );
+      `)
+      yield* tx.run(`
+        CREATE TABLE \`server_user\` (
+          \`id\` text PRIMARY KEY,
+          \`method\` text NOT NULL,
+          \`external_id\` text NOT NULL,
+          \`username\` text NOT NULL,
+          \`display_name\` text,
+          \`email\` text,
+          \`password_hash\` text,
+          \`status\` text NOT NULL,
+          \`time_created\` integer NOT NULL,
+          \`time_updated\` integer NOT NULL
+        );
+      `)
+      yield* tx.run(`
         CREATE TABLE \`blob_ref\` (
           \`session_id\` text NOT NULL,
           \`message_id\` text NOT NULL,
@@ -262,6 +303,7 @@ const schema: Omit<DatabaseMigration.Migration, "id"> = {
           \`parent_id\` text,
           \`fork_session_id\` text,
           \`fork_boundary\` text,
+          \`created_by\` text,
           \`slug\` text NOT NULL,
           \`directory\` text NOT NULL,
           \`path\` text,
@@ -297,6 +339,15 @@ const schema: Omit<DatabaseMigration.Migration, "id"> = {
         );
       `)
       yield* tx.run(`
+        CREATE TABLE \`space\` (
+          \`space\` text NOT NULL,
+          \`key\` text NOT NULL,
+          \`value\` text,
+          \`revision\` integer NOT NULL,
+          CONSTRAINT \`space_pk\` PRIMARY KEY(\`space\`, \`key\`)
+        );
+      `)
+      yield* tx.run(`
         CREATE TABLE \`workspace\` (
           \`id\` text PRIMARY KEY,
           \`provider\` text NOT NULL,
@@ -320,6 +371,9 @@ const schema: Omit<DatabaseMigration.Migration, "id"> = {
       yield* tx.run(
         `CREATE INDEX \`automation_active_idx\` ON \`automation\` (\`next_due_at\`) WHERE "automation"."status" = 'active';`,
       )
+      yield* tx.run(
+        `CREATE INDEX \`blob_v2_session_idx\` ON \`blob_v2\` (\`session_id\`,\`time_created\`) WHERE "blob_v2"."session_id" is not null;`,
+      )
       yield* tx.run(`CREATE UNIQUE INDEX \`event_aggregate_seq_idx\` ON \`event\` (\`aggregate_id\`,\`seq\`);`)
       yield* tx.run(`CREATE INDEX \`event_aggregate_type_seq_idx\` ON \`event\` (\`aggregate_id\`,\`type\`,\`seq\`);`)
       yield* tx.run(`CREATE INDEX \`job_session_idx\` ON \`job\` (\`session_id\`);`)
@@ -329,6 +383,15 @@ const schema: Omit<DatabaseMigration.Migration, "id"> = {
       yield* tx.run(
         `CREATE UNIQUE INDEX \`permission_project_action_resource_idx\` ON \`permission\` (\`project_id\`,\`action\`,\`resource\`);`,
       )
+      yield* tx.run(`CREATE INDEX \`server_session_user_id_idx\` ON \`server_session\` (\`user_id\`);`)
+      yield* tx.run(`CREATE INDEX \`server_session_expires_at_idx\` ON \`server_session\` (\`expires_at\`);`)
+      yield* tx.run(
+        `CREATE UNIQUE INDEX \`server_user_method_username_idx\` ON \`server_user\` (\`method\`,\`username\`);`,
+      )
+      yield* tx.run(
+        `CREATE UNIQUE INDEX \`server_user_method_external_id_idx\` ON \`server_user\` (\`method\`,\`external_id\`);`,
+      )
+      yield* tx.run(`CREATE INDEX \`server_user_method_idx\` ON \`server_user\` (\`method\`);`)
       yield* tx.run(`CREATE INDEX \`blob_ref_hash_idx\` ON \`blob_ref\` (\`hash\`);`)
       yield* tx.run(`CREATE INDEX \`blob_ref_session_seq_idx\` ON \`blob_ref\` (\`session_id\`,\`seq\`);`)
       yield* tx.run(
@@ -355,6 +418,13 @@ const schema: Omit<DatabaseMigration.Migration, "id"> = {
       yield* tx.run(`CREATE INDEX \`session_v2_parent_idx\` ON \`session_v2\` (\`parent_id\`);`)
       yield* tx.run(
         `CREATE INDEX \`session_v2_time_suspended_idx\` ON \`session_v2\` (\`time_suspended\`) WHERE "session_v2"."time_suspended" is not null;`,
+      )
+      yield* tx.run(`CREATE INDEX \`space_revision_idx\` ON \`space\` (\`space\`,\`revision\`);`)
+      yield* tx.run(
+        `CREATE INDEX \`space_live_idx\` ON \`space\` (\`space\`,\`revision\`) WHERE "space"."value" is not null;`,
+      )
+      yield* tx.run(
+        `CREATE INDEX \`space_tombstone_idx\` ON \`space\` (\`space\`,\`revision\`,\`value\`) WHERE "space"."value" is null;`,
       )
     })
   },

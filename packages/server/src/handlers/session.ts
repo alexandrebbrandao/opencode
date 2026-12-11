@@ -28,7 +28,8 @@ import {
 } from "@opencode/protocol/errors"
 import { AbsolutePath } from "@opencode/core/schema"
 import { locationErrors } from "../location"
-import { failedMessageDecode, failedSnapshot, missingMessage, missingSession } from "./session-error"
+import { RequestIdentity } from "../request-identity"
+import { failedMessageDecode, failedSnapshot, missingMessage, missingSession, skillLoadFailed } from "./session-error"
 
 function missingForm(id: Form.ID) {
   return new FormNotFoundError({ id, message: `Form not found: ${id}` })
@@ -110,6 +111,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                 model: ctx.payload.model,
                 metadata: ctx.payload.metadata,
                 permissions: ctx.payload.permissions,
+                createdBy: (yield* RequestIdentity)?.user?.id,
                 ...(ctx.payload.parentID === undefined
                   ? { location: ctx.payload.location ?? { directory: AbsolutePath.make(process.cwd()) } }
                   : { parentID: ctx.payload.parentID }),
@@ -126,6 +128,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
               .import({
                 data: { info: ctx.payload.info, messages: ctx.payload.messages },
                 location: ctx.payload.location ?? { directory: AbsolutePath.make(process.cwd()) },
+                createdBy: (yield* RequestIdentity)?.user?.id,
               })
               .pipe(
                 Effect.catchTag("Session.NotFoundError", missingSession),
@@ -202,7 +205,13 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
         "session.fork",
         Effect.fn(function* (ctx) {
           return {
-            data: yield* session.fork({ sessionID: ctx.params.sessionID, before: ctx.payload.before }).pipe(
+            data: yield* session
+              .fork({
+                sessionID: ctx.params.sessionID,
+                before: ctx.payload.before,
+                createdBy: (yield* RequestIdentity)?.user?.id,
+              })
+              .pipe(
               Effect.catchTag("Session.NotFoundError", missingSession),
               Effect.catchTag("Session.MessageNotFoundError", missingMessage),
               Effect.catchTag(
@@ -318,6 +327,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                 Effect.catchTag("Session.SkillNotFoundError", (error) =>
                   Effect.fail(new InvalidRequestError({ message: `Skill not found: ${error.skill}`, field: "skills" })),
                 ),
+                Effect.catchTag("Skill.LoadError", skillLoadFailed),
                 locationErrors,
               ),
           }
@@ -373,6 +383,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
               Effect.catchTag("Session.SkillNotFoundError", (error) =>
                 Effect.fail(new SkillNotFoundError({ skill: error.skill, message: `Skill not found: ${error.skill}` })),
               ),
+              Effect.catchTag("Skill.LoadError", skillLoadFailed),
               locationErrors,
             )
           return HttpApiSchema.NoContent.make()
@@ -410,7 +421,12 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
         Effect.fn(function* (ctx) {
           yield* session
             .shell({ sessionID: ctx.params.sessionID, id: ctx.payload.id, command: ctx.payload.command })
-            .pipe(Effect.catchTag("Session.NotFoundError", missingSession))
+            .pipe(
+              Effect.catchTag("Session.NotFoundError", missingSession),
+              Effect.catchTag("Session.ShellStartError", (error) =>
+                Effect.fail(new ServiceUnavailableError({ message: error.message, service: "shell" })),
+              ),
+            )
           return HttpApiSchema.NoContent.make()
         }),
       )
